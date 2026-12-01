@@ -103,7 +103,8 @@ automatically — `pip install -e ".[dev]"` alone always works; add the
 npm install
 npm run check    # svelte-check, should be 0 errors/warnings
 npm run test     # Vitest component/store tests (jsdom) — added Stage 9A.2
-npm run build    # production Vite build
+npm run build    # production Vite build: the app, the hub dashboard and the remote-control phone app
+npm run build:remote   # the phone app alone (#1), into src-tauri/remote-ui/ (gitignored but for its README)
 npm run dev      # browser-only dev server at localhost:1420 — no sidecar, bridge.ping() etc. will fail
 ```
 
@@ -414,6 +415,14 @@ A raw Scripture import becomes a translationCore-compatible book project:
                                                 nothing is sent to Paratext. Which folder a run compares
                                                 against is the `proofreading_references` setting, apart
                                                 from the project's Language QA reference Bible
+%LOCALAPPDATA%\Bridge\data\remote\             only once Settings > Remote control was turned on (#1,
+                                                DECISIONS 2026-12-02): ca.crt and ca.key, the local CA a
+                                                phone installs (name-constrained to private addresses;
+                                                the key DPAPI-wrapped on Windows), and server.crt, made
+                                                at each start. The server's key is on disk only while
+                                                uvicorn reads it. Paired phones are `remote_devices` in
+                                                workspace.sqlite3's settings (token sha256 only), with
+                                                `remote_control_autostart` and `remote_control_port`
 %LOCALAPPDATA%\Bridge\hub\                      only when Settings > Team > Start a hub was used: the
                                                 hub's hub.sqlite3, its own engine's settings.json and
                                                 workspace, admin-join-code.txt and hub.log
@@ -654,6 +663,14 @@ sync peer the desktop never waits on, not a dependency on any path above.
 Since 2026-10-23 the desktop can also *host* one (Settings > Team > Start a
 hub, a child of the engine alive only while Bridge is open); that changes
 packaging, not this rule.
+**Remote control** (#1, DECISIONS 2026-12-02, Benz, for the maintainer to look at)
+is the second agreed listener: an HTTPS server in a thread of the desktop engine
+(`engine/remote_control.py`, imported only by `main.py`), on only while a person
+has turned it on, reached by paired phones on the local network. It is a way *in*
+to the desktop's session, never a dependency of it: nothing the translator does
+waits on a phone. A phone may call only `remote_control.ALLOWED_METHODS` (reads,
+Collection QA and proofreading start/pause/stop, and a "go to" the desktop follows
+or refuses); adding a writer to that list is a fresh question.
 The optional AI can also authenticate with a **ChatGPT sign-in** instead of an
 API key (#506, DECISIONS.md 2026-11-23; merged to `main` 2026-11-24 in PR #508).
 It is the same optional, human-invoked `ai_client.py` path

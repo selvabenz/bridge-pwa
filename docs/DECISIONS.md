@@ -1,5 +1,50 @@
 # Decisions
 
+## 2026-12-02 — Remote control: a paired phone watches and drives the open desktop (#1)
+
+**Decision:** Benz asked for a phone app that remote-controls an installed Bridge
+(2026-12-02, in a session; filed as selvabenz/bridge-pwa#1). Taken by Benz, for the
+maintainer (RevantCI) to look at again. Settings > Remote control may turn on a
+listener **inside the desktop engine**, on the local network, off by default. A phone
+pairs once with a short-lived code shown there and then runs an installable web app
+(PWA) served by that listener. Scope, chosen by Benz from three offered: **watch and
+drive, no edits.** A phone may read where the desktop is and the state of Collection
+QA and proofreading; start, pause and stop either; and ask the desktop to show a
+verse. HTTPS, chosen from three offered: **Bridge's own local certificate authority**,
+made on this computer and installed once on each phone.
+**How:** `engine/remote_control.py`, imported only by `main.py`, which hands the engine
+a `RemoteHost` and one lock shared with the stdio loop, so the dispatcher still sees
+one request at a time. A phone's request runs in the desktop's own session, as the
+desktop's chosen user, and only if its method is on `ALLOWED_METHODS`; turning remote
+control on or off and pairing are `manage_projects` and never on that list. A phone's
+"go to" is a navigation candidate with origin `remote`, followed or refused by the
+desktop exactly as a Paratext move is. A run a phone starts moves `remote.jobsSeq` on
+the navigation poll, and the desktop re-reads its run state as after a reopen mid-run,
+so its hold is the same as for a run started there. The CA
+(`tc_ai_bridge/remote_tls.py`) carries critical name constraints (RFC 1918, loopback
+and link-local IPv4, `.local`, `localhost`): a phone that trusts it trusts no public
+site because of it. Its key is DPAPI-wrapped on Windows. Tokens are kept as sha256
+only, in the workspace settings (`remote_devices`).
+**Because:** a reviewer leaves Collection QA or a proofreading run going on the office
+computer and wants to follow, pause or stop it, or start the next one, without being
+at the desk. The installed app is where the session and the project are; a second
+engine (the hub's) has neither.
+**Supersedes, in part:** 2026-10-12's "Option B was declined": not the web workbench
+it described, but its premise that no browser surface reaches the desktop's session.
+`test_the_stdio_path_never_imports_the_server` still holds (bridge_service.py and the
+stdio transport import no server code); `main.py` now does, as it did for the hub.
+**Rules out:** any method on the allowlist that writes Scripture, a heading, an
+introduction line, an alignment or a decision; Scripture text in anything a phone can
+read; reaching the listener from outside the local network (no relay, no tunnel, no
+hosted service); remote control starting without a person turning it on at the
+desktop. Each of those is a fresh question.
+**Not decided here:** per-chapter checks, AI review and automatic alignment from a
+phone; a phone's own decisions (Reject on a proofreading finding, QA dispositions);
+attributing a run to the phone that started it in `change_log` (today the engine log
+names the device; the write is the desktop user's).
+**Revisit when:** a team asks to edit from a phone, or to reach the desktop from
+outside its network.
+
 ## 2026-11-24 — More reference tabs for reading; Language QA keeps the project's one reference (#519)
 
 **Decision:** the team asked to read more than one reference Bible beside the text

@@ -34,6 +34,10 @@ dependencies = [
     # reads indic-qa's reviewer workbooks in scripts/import_indic_qa_labels.py);
     # it is in the frozen sidecar since the proofreading run needs it there.
     "openpyxl>=3.1",
+    # Remote control's HTTPS (#1, DECISIONS 2026-12-02): the local CA and the
+    # server certificate it signs (tc_ai_bridge/remote_tls.py). Imported only
+    # when a person turns remote control on.
+    "cryptography>=43",
     # "greekroom" left commented — OWL/UAlign not wired up yet (see
     # docs/BUILD_LOG.md's Phase 4-6 status). USFM, versification,
     # and Smart Edit Distance are all vendored separately instead — none

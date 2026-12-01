@@ -40,10 +40,18 @@ def send_stage(stage: str, label: str, stream: Any | None = None) -> None:
     out.flush()
 
 
-def run_stdio_loop(engine: Any | None = None, on_ready: Any | None = None) -> None:
+def run_stdio_loop(engine: Any | None = None, on_ready: Any | None = None,
+                   request_lock: Any | None = None) -> None:
     """`on_ready` runs once, right after the ready line, for warmup work that
     must not delay it (main.py preloads uroman, #242). A failure there is
-    logged and never stops the loop."""
+    logged and never stops the loop.
+
+    `request_lock` (#1): held around each request. The dispatcher assumes one
+    request at a time; remote control's server, the only other caller in this
+    process, takes the same lock (main.py hands both the one object)."""
+    import contextlib
+
+    guard = request_lock if request_lock is not None else contextlib.nullcontext()
     if engine is None:
         from ..engine import GreekRoomEngine
         engine = GreekRoomEngine()
@@ -101,7 +109,8 @@ def run_stdio_loop(engine: Any | None = None, on_ready: Any | None = None) -> No
         # the loop — a dead sidecar looks identical to a hung one from the
         # Rust side (both just time out), which is much harder to debug.
         try:
-            response = engine.handle_request(request)
+            with guard:
+                response = engine.handle_request(request)
             send(response)
         except Exception as exc:  # noqa: BLE001
             send(EngineResponse.fail(request.id, "internal_error", str(exc)))

@@ -1,6 +1,7 @@
 <script lang="ts">
   import UsersPane from "./UsersPane.svelte";
   import TeamPane from "./TeamPane.svelte";
+  import RemotePane from "./RemotePane.svelte";
   import UpdatesPane from "./UpdatesPane.svelte";
   import DiagnosticsPanel from "./DiagnosticsPanel.svelte";
   import { onDestroy, onMount } from "svelte";
@@ -14,7 +15,7 @@
   import CheckerSettingsDialog from "./CheckerSettingsDialog.svelte";
   import QuotationSettings from "./QuotationSettings.svelte";
 
-  type Pane = "ai" | "quality" | "connections" | "resources" | "terminology" | "languageQa" | "security" | "users" | "team" | "updates";
+  type Pane = "ai" | "quality" | "connections" | "resources" | "terminology" | "languageQa" | "security" | "users" | "team" | "remote" | "updates";
 
   export let onClose: () => void;
   export let initialPane: Pane = "ai";
@@ -779,6 +780,7 @@
       <button class="nav-item" class:active={activePane === "security"} on:click={() => (activePane = "security")}>Security</button>
       <button class="nav-item" class:active={activePane === "users"} on:click={() => (activePane = "users")}>Users</button>
       <button class="nav-item" class:active={activePane === "team"} on:click={() => (activePane = "team")}>Team</button>
+      <button class="nav-item" class:active={activePane === "remote"} on:click={() => (activePane = "remote")}>Remote control</button>
       <button class="nav-item" class:active={activePane === "updates"} on:click={() => (activePane = "updates")}>App updates</button>
       {#if engineInfo}
         <div class="about-version" title="What this window is actually running, not what Windows says was installed">
@@ -1276,6 +1278,8 @@
         <UsersPane myRole={localUserRole} />
       {:else if activePane === "team"}
         <TeamPane />
+      {:else if activePane === "remote"}
+        <RemotePane />
       {:else if activePane === "security"}
         <h3>Security & privacy</h3>
         <p class="desc">Project data and Greek Room findings never leave this machine unless you use one of the AI features, which send the verses they work on to the provider you set up.</p>

@@ -196,6 +196,10 @@ _READ = (
     "hub.status", "hub.conflicts",
     # #46: asks whether a hub answers at an address; changes nothing.
     "hub.probe",
+    # #1: remote control's state on this computer, what a paired phone shows,
+    # and a phone's "go to", which the desktop UI follows or refuses like a
+    # Paratext move (navigation.resolve is a read for the same reason).
+    "remote.status", "remote.state", "remote.navigate",
 )
 
 _RUN_CHECKS = (
@@ -269,6 +273,9 @@ _MANAGE_PROJECTS = (
     "hub.join", "hub.leave", "hub.link",
     # #46: hosting the team's hub on this machine.
     "hub.start", "hub.stop",
+    # #1: turning remote control on and deciding which phones may drive this
+    # desktop: a phone acts as the chosen user, so it is the admin's call.
+    "remote.start", "remote.stop", "remote.pairingCode", "remote.revokeDevice",
 )
 
 # #237: anyone may see who exists and sign in as themselves at startup; only

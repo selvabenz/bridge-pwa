@@ -537,6 +537,17 @@ class Methods:
     HUB_START = "hub.start"
     HUB_STOP = "hub.stop"
     HUB_PROBE = "hub.probe"
+    # Remote control (#1, DECISIONS 2026-12-02). The first five are the
+    # desktop's (Settings > Remote control) and are never on a phone's
+    # allowlist (remote_control.ALLOWED_METHODS); the last two are what a
+    # paired phone reads and asks.
+    REMOTE_STATUS = "remote.status"
+    REMOTE_START = "remote.start"
+    REMOTE_STOP = "remote.stop"
+    REMOTE_PAIRING_CODE = "remote.pairingCode"
+    REMOTE_REVOKE_DEVICE = "remote.revokeDevice"
+    REMOTE_STATE = "remote.state"
+    REMOTE_NAVIGATE = "remote.navigate"
     ASSIGNMENTS_LIST = "assignments.list"
     ASSIGNMENTS_SET = "assignments.set"
     ASSIGNMENTS_CLEAR = "assignments.clear"
@@ -990,6 +1001,10 @@ class BridgeEngine:
             after_paratext_probe=self._background_outbox_flush,
         )
         self._outbox_flushed_at = 0.0
+        # Remote control (#1): a `remote_control.RemoteHost`, handed in by
+        # main.py only. None in tests and in the hub, where the `remote.*`
+        # methods say so. This module never imports the server.
+        self.remote_host: Any = None
         # Whether the open book's outbox has anything for the probe's flusher:
         # set on the request thread (open, queue, flush), read on the probe's,
         # so an idle probe never opens a database connection.
@@ -1573,6 +1588,90 @@ class BridgeEngine:
             self._kill_hub_tree(proc)
         self.settings.set_hub_server_autostart(False)
         return self.hub_status()
+
+    # -- remote control (#1, DECISIONS 2026-12-02) ----------------------------
+
+    def _remote(self) -> Any:
+        if self.remote_host is None:
+            raise ProjectError("Remote control is not available in this copy of Bridge.")
+        return self.remote_host
+
+    def _remote_call(self, work: Callable[[Any], dict[str, Any]]) -> dict[str, Any]:
+        try:
+            return work(self._remote())
+        except RuntimeError as exc:  # remote_control.RemoteError, a refusal for the person
+            if isinstance(exc, ProjectError):
+                raise
+            raise ProjectError(str(exc)) from exc
+
+    def remote_status(self) -> dict[str, Any]:
+        if self.remote_host is None:
+            return {"state": "unavailable", "devices": [], "urls": [], "pairing": None}
+        return self.remote_host.status()
+
+    def remote_start(self, port: int | None = None) -> dict[str, Any]:
+        result = self._remote_call(lambda host: host.start(port))
+        self._navigation.set_remote(True)
+        return result
+
+    def remote_stop(self) -> dict[str, Any]:
+        self._navigation.set_remote(False)
+        return self._remote_call(lambda host: host.stop())
+
+    def remote_autostart(self) -> None:
+        """main.py, once the sidecar is ready: remote control that was on when
+        Bridge closed comes back on. A failure shows in Settings."""
+        host = self.remote_host
+        if host is None or not host.autostart_wanted:
+            return
+        try:
+            host.start()
+            self._navigation.set_remote(True)
+        except Exception as exc:  # noqa: BLE001 -- the reason shows in Settings > Remote control
+            _trace(f"remote control autostart failed: {exc}")
+
+    def remote_jobs_changed(self) -> None:
+        """A phone started, paused or stopped a run: the desktop UI re-reads
+        its run state on its next navigation poll."""
+        self._navigation.bump_remote_jobs()
+
+    def remote_state(self) -> dict[str, Any]:
+        """What a phone shows at the top: the open book and where the desktop
+        is. Names and numbers only, no Scripture text."""
+        nav = self._navigation.snapshot(schedule_probe=False)
+        project: dict[str, Any] | None = None
+        if self.project is not None:
+            summary = self.project.summary
+            books = [
+                {"bookId": str(b.get("bookId") or ""), "bookName": str(b.get("bookName") or "")}
+                for b in (collection_projects(str(self.project.path)) or [])
+            ] or [{"bookId": self.project.book_id, "bookName": summary.book_name}]
+            project = {
+                "bookId": self.project.book_id,
+                "bookName": summary.book_name,
+                "chapters": [str(c) for c in self.project.chapters()],
+                "books": books,
+            }
+        import socket
+
+        candidate = nav.get("candidate") or None
+        return {
+            "computer": socket.gethostname(),
+            "bridgeVersion": BRIDGE_VERSION,
+            "user": self.settings.reviewer_name or "",
+            "project": project,
+            "reference": nav.get("currentReference") or "",
+            "pendingNavigation": candidate if candidate and candidate.get("origin") == "remote" else None,
+        }
+
+    def remote_navigate(self, reference: str) -> dict[str, Any]:
+        if self.project is None:
+            raise ProjectError("No project is open on the computer.")
+        try:
+            self._navigation.request_remote(reference)
+        except ValueError as exc:
+            raise ProjectError(str(exc)) from exc
+        return self.remote_state()
 
     def hub_probe(self, url: str) -> dict[str, Any]:
         from tc_ai_bridge.hub_sync import HubError, probe_hub
@@ -10366,6 +10465,24 @@ class BridgeEngine:
                 ))
             if m == Methods.HUB_STOP:
                 return EngineResponse.ok(request.id, result=self.hub_stop())
+            if m == Methods.REMOTE_STATUS:
+                return EngineResponse.ok(request.id, result=self.remote_status())
+            if m == Methods.REMOTE_START:
+                port = p.get("port")
+                if port is not None and not isinstance(port, int):
+                    raise ProjectError("port must be a number")
+                return EngineResponse.ok(request.id, result=self.remote_start(port))
+            if m == Methods.REMOTE_STOP:
+                return EngineResponse.ok(request.id, result=self.remote_stop())
+            if m == Methods.REMOTE_PAIRING_CODE:
+                return EngineResponse.ok(request.id, result=self._remote_call(lambda h: h.new_pairing_code()))
+            if m == Methods.REMOTE_REVOKE_DEVICE:
+                return EngineResponse.ok(request.id, result=self._remote_call(
+                    lambda h: h.revoke(str(p.get("deviceId") or ""))))
+            if m == Methods.REMOTE_STATE:
+                return EngineResponse.ok(request.id, result=self.remote_state())
+            if m == Methods.REMOTE_NAVIGATE:
+                return EngineResponse.ok(request.id, result=self.remote_navigate(str(p.get("reference") or "")))
             if m == Methods.HUB_PROBE:
                 return EngineResponse.ok(request.id, result=self.hub_probe(str(p.get("url") or "")))
             if m == Methods.HUB_RESOLVE_CONFLICT:

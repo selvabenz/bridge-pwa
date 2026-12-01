@@ -7,6 +7,7 @@ import type {
   ReferenceChapter, ReferenceChoice, RelatedWordsResult, CheckerSettings, CheckerSettingsPatch, CheckerSettingsUnavailable,
 } from "../types/languageQa";
 import type { CollectionQaSnapshot } from "../types/collectionQa";
+import type { RemoteStatus } from "../types/remote";
 import type {
   ProofreadingDecision, ProofreadingDecisionResult,
   ProofreadingPreflight, ProofreadingReference, ProofreadingReport, ProofreadingRows, ProofreadingSnapshot,
@@ -380,6 +381,11 @@ export type EngineMethod =
   | "hub.start"
   | "hub.status"
   | "hub.stop"
+  | "remote.status"
+  | "remote.start"
+  | "remote.stop"
+  | "remote.pairingCode"
+  | "remote.revokeDevice"
   | "hub.syncNow"
   | "assignments.list"
   | "assignments.set"
@@ -985,6 +991,28 @@ export const bridge = {
 
   hubProbe(url: string): Promise<HubProbe> {
     return call("hub.probe", { url });
+  },
+
+  // -- remote control (#1): a phone on this network watches and drives this
+  // desktop. Off until started here; a phone pairs with a code shown here.
+  remoteStatus(): Promise<RemoteStatus> {
+    return call("remote.status");
+  },
+
+  remoteStart(port?: number): Promise<RemoteStatus> {
+    return call("remote.start", port ? { port } : {});
+  },
+
+  remoteStop(): Promise<RemoteStatus> {
+    return call("remote.stop");
+  },
+
+  remotePairingCode(): Promise<RemoteStatus> {
+    return call("remote.pairingCode");
+  },
+
+  remoteRevokeDevice(deviceId: string): Promise<RemoteStatus> {
+    return call("remote.revokeDevice", { deviceId });
   },
 
   // -- assignments (#240): for the open book. set and clear are a

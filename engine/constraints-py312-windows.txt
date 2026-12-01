@@ -60,3 +60,11 @@ starlette==1.9.0
 typing-inspection==0.4.4
 typing_extensions==4.16.0
 uvicorn==0.54.0
+
+# Remote control's HTTPS (#1, 2026-12-02): the local CA and server certificate
+# (tc_ai_bridge/remote_tls.py), frozen into bridge-engine. cffi and pycparser
+# are cryptography's runtime dependencies. The versions installed and tested
+# with on Windows, CPython 3.12.4, on 2026-12-02.
+cffi==2.1.1
+cryptography==50.0.2
+pycparser==3.12

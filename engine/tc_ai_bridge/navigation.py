@@ -286,6 +286,12 @@ class NavigationSyncCoordinator:
         self._polling = False
         self._next_poll_at = 0.0
         self._closed = False
+        # Remote control (#1): a phone paired with this desktop. While it is
+        # on, the desktop UI polls this object even with no connector enabled,
+        # so a "go to" from the phone arrives as a candidate like Paratext's,
+        # and `jobs_seq` tells it a run was started or changed from there.
+        self._remote_enabled = False
+        self._remote_jobs_seq = 0
 
     @staticmethod
     def _empty_target_state(enabled: bool) -> dict[str, Any]:
@@ -373,6 +379,34 @@ class NavigationSyncCoordinator:
             self._schedule_probe_locked(context=context, force=True)
             return self._snapshot_locked()
 
+    def set_remote(self, enabled: bool) -> dict[str, Any]:
+        """Remote control turned on or off (#1). Off drops a phone's pending
+        candidate: nobody is there to have asked for it any more."""
+        with self._lock:
+            self._remote_enabled = bool(enabled)
+            if not self._remote_enabled and self._pending is not None and self._pending.origin == 'remote':
+                self._pending = None
+            return self._snapshot_locked()
+
+    def request_remote(self, reference: str) -> dict[str, Any]:
+        """A phone asked the desktop to show ``reference``. It becomes the
+        pending candidate, origin ``remote``, and the desktop follows it
+        through the same accept/reject path as Paratext and Logos. A newer
+        request replaces an unresolved one, from any origin: the person holding
+        the phone is the most recent thing to have asked."""
+        ref = normalize_reference(reference)
+        if not ref:
+            raise ValueError('Give a reference such as "MAT 5:3".')
+        with self._lock:
+            if self._closed or not self._remote_enabled:
+                raise ValueError('Remote control is off on this computer.')
+            self._pending = NavigationEvent(ref, 'remote', uuid.uuid4().hex, self._clock())
+            return self._snapshot_locked()
+
+    def bump_remote_jobs(self) -> None:
+        with self._lock:
+            self._remote_jobs_seq += 1
+
     def snapshot(self, *, context: str = '', schedule_probe: bool = True) -> dict[str, Any]:
         with self._lock:
             if any(self._enabled.values()) and not self._ownership.owned:
@@ -396,6 +430,7 @@ class NavigationSyncCoordinator:
             },
             'paratext': dict(self._target_state['paratext']),
             'logos': dict(self._target_state['logos']),
+            'remote': {'enabled': self._remote_enabled, 'jobsSeq': self._remote_jobs_seq},
         }
 
     def _schedule_probe_locked(self, *, context: str = '', force: bool = False) -> None:

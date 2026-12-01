@@ -87,8 +87,9 @@
   import { editingChapter, editingVerse, editSaving } from "./lib/verseEditor";
   import { languageQaChannel, nudgeLanguageQa, startLanguageQaInline } from "./lib/languageQaInline";
   import { showLanguageQaTab } from "./lib/languageQaPanelUi";
-  import { collectionQa, collectionQaRunning, stopCollectionQa } from "./lib/collectionQa";
-  import { isProofreadingLocked, proofreading, proofreadingRunning, stopProofreading } from "./lib/proofreading";
+  import { collectionQa, collectionQaRunning, refreshCollectionQa, stopCollectionQa } from "./lib/collectionQa";
+  import { isProofreadingLocked, proofreading, proofreadingRunning, refreshProofreading, stopProofreading } from "./lib/proofreading";
+  import { navigationSourceLabel, remoteJobsFollower, shouldPollNavigation } from "./lib/remoteControl";
   import { proofreadingTarget, showProofreadingTab } from "./lib/proofreadingPanelUi";
   import { revealProofreadingText } from "./lib/proofreadingReveal";
   import { selectedCollectionChecks } from "./lib/checkSelection";
@@ -317,11 +318,11 @@
   }
 
   async function handleNavigationCandidate(
-    candidate: { reference: string; origin: "paratext" | "logos"; requestId: string },
+    candidate: { reference: string; origin: "paratext" | "logos" | "remote"; requestId: string },
   ): Promise<void> {
     if (handlingNavigationRequest === candidate.requestId) return;
     handlingNavigationRequest = candidate.requestId;
-    const source = candidate.origin === "paratext" ? "Paratext" : "Logos";
+    const source = navigationSourceLabel(candidate.origin);
     try {
       if (!opened || !$project) {
         await rejectNavigation(candidate.requestId, `${source} moved to ${candidate.reference}; open a Bridge project to follow it.`);
@@ -401,17 +402,27 @@
     }
   }
 
+  // #1: a run a phone started, paused or stopped is re-read here, as after a
+  // reopen mid-run, so its hold on the desktop is the same as a local run's.
+  const followRemoteJobs = remoteJobsFollower(async () => {
+    if (!$project) return;
+    await Promise.allSettled([refreshCollectionQa(), refreshProofreading()]);
+  });
+
   async function pollNavigation(): Promise<void> {
     if (navigationPollInFlight || engineStatus !== "ready") return;
     // No connector enabled means the engine's coordinator returns at once
     // (navigation.py's poll guard), so the only thing this tick would do is
     // occupy the single-threaded dispatcher line ~75 times a minute (#110).
     // The timer keeps ticking; it just does no RPC until sync is enabled.
-    if (!$navigationStatus.enabled) return;
+    // Remote control (#1) needs the same tick: a phone's "go to" and a run it
+    // started arrive on this answer.
+    if (!shouldPollNavigation($navigationStatus)) return;
     navigationPollInFlight = true;
     try {
       const state = await bridge.navigationPoll(navigationContext());
       navigationStatus.set(state);
+      followRemoteJobs(state);
       if (state.candidate) await handleNavigationCandidate(state.candidate);
     } catch (error) {
       console.error("Could not poll desktop navigation", error);
