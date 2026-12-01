@@ -97,7 +97,26 @@ def _start() -> None:
 
     send_stage("engine", "Starting the engine")
     engine = BridgeEngine()
-    run_stdio_loop(engine, on_ready=engine.start_background_warmup)
+    # Remote control (#1, DECISIONS 2026-12-02): the one place the desktop
+    # engine gets a server. Imported here, not in bridge_service, so the stdio
+    # path still imports no server code. One lock is shared by the stdio loop
+    # and the server: the dispatcher sees one request at a time.
+    import threading
+
+    from remote_control import RemoteHost
+
+    request_lock = threading.Lock()
+    engine.remote_host = RemoteHost(engine, request_lock)
+
+    def on_ready() -> None:
+        engine.start_background_warmup()
+        # Inline, not in a thread: the loop has not read stdin yet, so the
+        # UI's first navigation.status already sees remote control on and its
+        # poll starts. A local bind and a certificate: well under a second.
+        with request_lock:
+            engine.remote_autostart()
+
+    run_stdio_loop(engine, on_ready=on_ready, request_lock=request_lock)
 
 
 def _proofread_tool(argv: list[str]) -> int:

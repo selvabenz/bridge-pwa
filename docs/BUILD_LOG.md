@@ -29921,3 +29921,138 @@ on the page now is this second build of the tagged commit. `ci.yml` is green
 on `main` up to `dd334c2`.
 
 **Not done.** Nobody has downloaded and installed one of these files yet.
+
+## 2026-12-02 — Remote control, slice 1: a paired phone watches and drives the desktop (#1)
+
+**What and why.** Benz asked for an installable phone app that remote-controls
+the installed Bridge. Filed as selvabenz/bridge-pwa#1; the decision is
+DECISIONS 2026-12-02 (Benz, for the maintainer to look at). Benz chose two
+things from options he was offered: "watch and drive, no edits", and HTTPS
+from Bridge's own local CA. Branch `remote-control-1`.
+
+**Shape.**
+- `engine/remote_control.py`: `RemoteHost`. Uvicorn runs in a daemon thread
+  of the desktop engine, TLS only, bound to 0.0.0.0, default port 8766 (the
+  hub's is 8765). Only `main.py` imports it; it hands the engine the host and
+  one `threading.Lock` shared with `run_stdio_loop` (new `request_lock`
+  parameter). A phone's request takes that lock with a 30 s limit, rechecks
+  `running` every 0.2 s, and gives up as soon as remote control is turned off.
+  That is what lets `stop()` join the server thread while the stdio loop holds
+  the lock, without deadlocking.
+- Pairing: a 6-digit code from `secrets`, 300 s, single use, dead after 5 wrong
+  guesses, compared with `hmac.compare_digest`. The device token is 32 random
+  bytes; only its sha256 is stored (`remote_devices`, workspace settings).
+  `lastSeenAt` is kept in memory only, so a phone's request writes nothing to
+  the settings database.
+- `ALLOWED_METHODS` (13): ping, remote.state, remote.navigate, collection
+  status/run/pause/cancel, proofreading status/preflight/report/start/pause/
+  cancel. Anything else gets `forbidden` before the dispatcher.
+  `test_the_allowlist_holds_no_writer` pins that no name on the list contains
+  edit/decide/apply/save/delete/set, and that the five desktop `remote.*`
+  methods are not on it.
+- `authorization.py`: remote.status/state/navigate are `read` (like
+  navigation.resolve); remote.start/stop/pairingCode/revokeDevice are
+  `manage_projects` (like hub.start/stop).
+- `tc_ai_bridge/remote_tls.py`: EC P-256 CA, 10 years, `BasicConstraints(ca,
+  path_length=0)` and critical `NameConstraints` (10/8, 172.16/12,
+  192.168/16, 127/8, 169.254/16, `local`, `localhost`). The key is
+  DPAPI-wrapped on Windows (`dpapi:` prefix). The server certificate is issued
+  at each start for the private IPv4 addresses the OS reports (a UDP
+  "connect" picks the default-route interface; nothing is sent) plus
+  127.0.0.1, `localhost` and `<hostname>.local`; it lives 30 days and is
+  served with the CA appended. Its key file exists only until
+  `uvicorn.Config.load()` has read it.
+- Navigation: `NavigationSyncCoordinator.set_remote`, `request_remote` and
+  `bump_remote_jobs`; the snapshot gains `remote: {enabled, jobsSeq}`. A "go
+  to" becomes the pending candidate with origin `remote`, and App.svelte
+  follows or refuses it through `handleNavigationCandidate` unchanged except
+  for its label ("Your phone"). The poll gate is `enabled || remote.enabled`
+  (`shouldPollNavigation`), so with remote control on the 800 ms poll runs
+  even with no connector (the #110 cost, only while it is on). A successful
+  job method bumps `jobsSeq`; `remoteJobsFollower` then calls
+  `refreshCollectionQa()` and `refreshProofreading()`, the reopen-mid-run
+  path, so a run the phone started holds the desktop as a local run does.
+- Autostart runs inline in `on_ready` under the lock, not in a thread. The
+  loop has not read stdin yet, so the UI's first `navigation.status` already
+  sees remote control on. A thread lost that race: the UI read "off" and
+  never started polling.
+- Desktop: Settings > Remote control (`RemotePane.svelte`). Phone app:
+  `remote/` + `src/remote/` + `vite.remote.config.ts` into
+  `src-tauri/remote-ui/` (`npm run build:remote`, and part of `npm run
+  build`), shipped as the `remote-ui/` Tauri resource; `default_ui_dir()`
+  finds it beside `--resources-dir`. Only its README is committed: Vite copies
+  it back from `remote/public/` on every build, so the folder exists for
+  tauri-build in a fresh checkout and the build leaves no diff. Manifest, a
+  network-first service worker that never caches `/api/` or `/ca.crt`, and
+  icons copied from `src-tauri/icons`.
+- Dependencies: `cryptography>=43` in pyproject; cffi 2.1.1, cryptography
+  50.0.2 and pycparser 3.12 pinned in the constraints file;
+  `remote_control` and `tc_ai_bridge.remote_tls` in the spec's
+  hiddenimports.
+
+**Found on the way.** `from __future__ import annotations` in
+`remote_control.py` turned FastAPI's `request: Request` into a string it
+could not resolve (`Request` is imported inside `create_app`, so FastAPI
+loads only when remote control is turned on), and every handler answered
+422. The module now has no future import, with a comment saying why. Every
+new method also had to be classified in `authorization.py`, or the
+dispatcher refuses it ("not a classified method").
+
+**Run and watched.**
+- `tests/service/test_remote_control.py`, 16 tests, all pass. Among them, a
+  real uvicorn server over TLS on 127.0.0.1: httpx with only the local CA
+  trusted (`ssl.create_default_context(cafile=ca.crt)`, so OpenSSL checks
+  the chain, the name constraints and the SAN) reaches `/api/health` by IP
+  and by `localhost`; with the system store it gets `ConnectError`; after
+  stop the port is free and autostart is off.
+- End to end through the real `python main.py` over stdio, in a throwaway
+  LOCALAPPDATA (script in the session's scratchpad, not committed):
+  remote.start on 8799 listed `https://172.20.10.2:8799/` and
+  `https://benz-pc.local:8799/`. `navigation.status` showed `remote.enabled`.
+  The PWA's index, manifest and sw.js were served. A code paired;
+  `verse.edit` and `remote.start` were refused `forbidden` from the phone.
+  After project.open, the phone's remote.state showed the book, and its
+  `remote.navigate RUT 1:2` came back on the desktop's `navigation.poll` as
+  the `remote` candidate. The desktop listed the device as seen; after
+  remote.revokeDevice the token got 401. remote.stop, then the engine
+  exited 0 on stdin EOF. The engine log carried the `[remote]` lines.
+- Full engine suite, `pytest -n auto`, run while Vitest and cargo were also
+  running: 6,156 passed, 22 failed, 1 error, 3 skipped, 3 xfailed, in 66
+  minutes. Twelve failures are `test_semantic_mapping_stage3.py`, the Stage 3
+  failures recorded as expected on this machine (2026-12-01); not re-checked
+  against `main` this time. The other ten (hub real start, Logos helper,
+  lexicon startup budget, Language QA phases/polling/history, navigation,
+  Paratext policy, terminology, versification concurrency) were re-run
+  serially on an idle machine, with all of `test_navigation.py` and
+  `test_terminology.py`: 69 passed.
+- Frontend: `npm run check` 0 errors and 0 warnings. `npm run build` passes
+  from PowerShell (all three builds). From Git Bash the main app's build
+  fails with Vite's "No matching HTML proxy module found" for `index.html`
+  inline CSS, the drive-letter-case quirk of that shell (cwd `d:` against
+  `D:`); `index.html` is untouched by this work. Vitest under that same load: 4 failed of
+  1,627; re-run on the idle machine: 1,627 passed in 157 files, 10 of them new
+  (`remoteControl.test.ts`, `src/remote/__tests__/remoteApi.test.ts`).
+- Shell: no Rust changed; `tauri.conf.json` gains the `remote-ui/` resource.
+  `cargo check` passes (it first failed only because this checkout had no
+  sidecar binaries yet) and `cargo test` runs 23 tests, all pass.
+- Frozen pair: `scripts/build-sidecars.ps1` built both (engine 31.7 MB);
+  `scripts/smoke_sidecars.py` passed. The end-to-end script above was run
+  again against `engine/dist/bridge-engine.exe` with `--resources-dir` as the
+  shell passes it: same results line for line, the PWA found beside that
+  folder as in an installed app, and TLS through the frozen `cryptography`.
+  The smoke test itself does not start remote control.
+
+**Not run.** A real phone: the certificate install on Android and iPhone, the
+PWA install prompt, and the browser's own handling of the name-constrained
+CA (Python's OpenSSL accepted it; Chrome's and iOS's verifiers were not
+exercised). The installed app, including the Windows Firewall prompt on first
+listen. The desktop pane at 1366x768. A phone-started Collection QA holding
+the desktop in the real app: the hold path is the existing reopen-mid-run
+refresh, covered here only by `remoteJobsFollower`'s unit tests.
+
+**Known limits.** Between a phone starting a run and the desktop's next poll
+(up to 800 ms) the desktop is not yet held. A run started while the desktop
+has a verse edit open is not refused by the engine, which does not know about
+editor state. A run started from a phone is attributed to the desktop's user
+in `change_log`; only the engine log names the device. macOS and Linux keep
+the CA key unwrapped (0600), as with the other secrets there (#251).

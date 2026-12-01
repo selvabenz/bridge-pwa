@@ -809,9 +809,13 @@ export interface NavigationSyncState {
   ownerConflict: boolean;
   currentReference: string;
   currentOrigin: string;
-  candidate: { reference: string; origin: "paratext" | "logos"; requestId: string } | null;
+  /** "remote": a paired phone asked for this verse (#1). */
+  candidate: { reference: string; origin: "paratext" | "logos" | "remote"; requestId: string } | null;
   paratext: NavigationTargetState;
   logos: NavigationTargetState;
+  /** Remote control (#1). While enabled the desktop polls even with no
+   *  connector on; `jobsSeq` moves when a phone started, paused or stopped a run. */
+  remote?: { enabled: boolean; jobsSeq: number };
 }
 
 export interface ProjectInfo {

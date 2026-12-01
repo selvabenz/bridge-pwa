@@ -96,3 +96,8 @@ dist-dashboard/
 
 # Per-user Claude Code instructions (not shared)
 CLAUDE.local.md
+
+# Remote control's phone app (#1): build output of `npm run build:remote`,
+# shipped as a Tauri resource. Only the README is committed (see it).
+src-tauri/remote-ui/*
+!src-tauri/remote-ui/README.txt

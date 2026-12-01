@@ -179,7 +179,8 @@
     ],
     "resources": [
       "resources/",
-      "language_packs/"
+      "language_packs/",
+      "remote-ui/"
     ],
     "windows": {
       "nsis": {
